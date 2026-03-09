@@ -1,0 +1,347 @@
+effect module Fullscreen where { command = MyCmd, subscription = MySub } exposing
+    ( State(..)
+    , Error(..)
+    , Options
+    , NavigationUI(..)
+    , request
+    , requestWith
+    , exit
+    , toggle
+    , onFullscreenChange
+    , onFullscreenError
+    , isFullscreen
+    , isSupported
+    , defaultOptions
+    , MyCmd(..)
+    , MySub(..)
+    , cmdMap
+    , subMap
+    )
+
+
+{-| Fullscreen API effect module for entering and exiting fullscreen mode
+on specific DOM elements, with event subscriptions for state changes and
+errors.
+
+For pure helper functions (type conversions, option builders, predicates),
+see `Fullscreen.Config`.
+
+# Commands
+@docs request, requestWith, exit, toggle
+
+# Subscriptions
+@docs onFullscreenChange, onFullscreenError
+
+# Tasks
+@docs isFullscreen, isSupported
+
+# Types (re-exported from Fullscreen.Config)
+@docs State, Error, Options, NavigationUI, defaultOptions
+
+-}
+
+
+import Fullscreen.Config as Config
+import Process
+import Task exposing (Task)
+
+foreign import javascript "external/fullscreen.js" as FullscreenFFI
+
+
+-- TYPES (re-exported)
+
+
+{-| The current fullscreen state. See `Fullscreen.Config.State`. -}
+type State
+    = Active String
+    | Inactive
+
+
+{-| Errors that can occur when requesting fullscreen. See `Fullscreen.Config.Error`. -}
+type Error
+    = NotAllowed
+    | NotFound String
+    | NotSupported
+    | TypeError String
+
+
+{-| Options for entering fullscreen mode. -}
+type alias Options =
+    { navigationUI : NavigationUI
+    }
+
+
+{-| Navigation UI preference for fullscreen mode. -}
+type NavigationUI
+    = AutoNavigation
+    | ShowNavigation
+    | HideNavigation
+
+
+-- COMMANDS
+
+
+{-| Request fullscreen mode for the element with the given ID.
+
+This must be called in response to a user gesture (click, keypress, etc.).
+
+    update msg model =
+        case msg of
+            EnterFullscreen ->
+                ( model, Fullscreen.request "video-player" )
+-}
+request : String -> Cmd msg
+request elementId =
+    command (Request elementId defaultOptions)
+
+
+{-| Request fullscreen with explicit options.
+
+    Fullscreen.requestWith "video-player"
+        { navigationUI = Fullscreen.HideNavigation }
+-}
+requestWith : String -> Options -> Cmd msg
+requestWith elementId options =
+    command (Request elementId options)
+
+
+{-| Exit fullscreen mode.
+
+If no element is in fullscreen, this does nothing.
+-}
+exit : Cmd msg
+exit =
+    command Exit
+
+
+{-| Toggle fullscreen for the element with the given ID.
+
+Enters fullscreen if not currently active, exits if active.
+-}
+toggle : String -> Cmd msg
+toggle elementId =
+    command (Toggle elementId)
+
+
+-- SUBSCRIPTIONS
+
+
+{-| Subscribe to fullscreen state changes.
+
+Fires when entering or exiting fullscreen, whether initiated by your
+application or by the user (e.g., pressing Escape).
+
+    subscriptions : Model -> Sub Msg
+    subscriptions _ =
+        Fullscreen.onFullscreenChange FullscreenChanged
+-}
+onFullscreenChange : (State -> msg) -> Sub msg
+onFullscreenChange tagger =
+    subscription (OnChange tagger)
+
+
+{-| Subscribe to fullscreen errors.
+
+Fires when a fullscreen request is denied.
+-}
+onFullscreenError : (Error -> msg) -> Sub msg
+onFullscreenError tagger =
+    subscription (OnError tagger)
+
+
+-- TASKS
+
+
+{-| Check if fullscreen mode is currently active.
+
+This is a Task because it reads from the DOM.
+-}
+isFullscreen : Task Never State
+isFullscreen =
+    FullscreenFFI.getFullscreenState
+
+
+{-| Check if the Fullscreen API is supported in this browser. -}
+isSupported : Task Never Bool
+isSupported =
+    FullscreenFFI.getIsSupported
+
+
+-- COMMANDS AND SUBSCRIPTIONS
+
+
+type MyCmd msg
+    = Request String Options
+    | Exit
+    | Toggle String
+
+
+cmdMap : (a -> b) -> MyCmd a -> MyCmd b
+cmdMap _ cmd =
+    case cmd of
+        Request elementId options ->
+            Request elementId options
+
+        Exit ->
+            Exit
+
+        Toggle elementId ->
+            Toggle elementId
+
+
+type MySub msg
+    = OnChange (State -> msg)
+    | OnError (Error -> msg)
+
+
+subMap : (a -> b) -> MySub a -> MySub b
+subMap func sub =
+    case sub of
+        OnChange tagger ->
+            OnChange (tagger >> func)
+
+        OnError tagger ->
+            OnError (tagger >> func)
+
+
+-- EFFECT MANAGER
+
+
+type alias State_ msg =
+    { changeSubs : List (State -> msg)
+    , errorSubs : List (Error -> msg)
+    }
+
+
+init : Task Never (State_ msg)
+init =
+    Task.succeed (State_ [] [])
+
+
+type SelfMsg
+    = ChangeEvent State
+    | ErrorEvent Error
+
+
+type alias MyRouter msg =
+    Platform.Router msg SelfMsg
+
+
+onEffects : MyRouter msg -> List (MyCmd msg) -> List (MySub msg) -> State_ msg -> Task Never (State_ msg)
+onEffects router cmds subs state =
+    let
+        newChangeSubs =
+            List.filterMap extractChangeTagger subs
+
+        newErrorSubs =
+            List.filterMap extractErrorTagger subs
+
+        newState =
+            State_ newChangeSubs newErrorSubs
+    in
+    processCmds router cmds newState
+
+
+extractChangeTagger : MySub msg -> Maybe (State -> msg)
+extractChangeTagger sub =
+    case sub of
+        OnChange tagger ->
+            Just tagger
+
+        OnError _ ->
+            Nothing
+
+
+extractErrorTagger : MySub msg -> Maybe (Error -> msg)
+extractErrorTagger sub =
+    case sub of
+        OnError tagger ->
+            Just tagger
+
+        OnChange _ ->
+            Nothing
+
+
+processCmds : MyRouter msg -> List (MyCmd msg) -> State_ msg -> Task Never (State_ msg)
+processCmds router cmds state =
+    case cmds of
+        [] ->
+            Task.succeed state
+
+        cmd :: rest ->
+            processCmd router cmd state
+                |> Task.andThen (\s -> processCmds router rest s)
+
+
+processCmd : MyRouter msg -> MyCmd msg -> State_ msg -> Task Never (State_ msg)
+processCmd router cmd state =
+    case cmd of
+        Request elementId options ->
+            Process.spawn (FullscreenFFI.requestFullscreen elementId (navigationUIToString options.navigationUI))
+                |> Task.andThen (\_ -> Task.succeed state)
+
+        Exit ->
+            Process.spawn FullscreenFFI.exitFullscreen
+                |> Task.andThen (\_ -> Task.succeed state)
+
+        Toggle elementId ->
+            Process.spawn (FullscreenFFI.toggleFullscreen elementId)
+                |> Task.andThen (\_ -> Task.succeed state)
+
+
+onSelfMsg : MyRouter msg -> SelfMsg -> State_ msg -> Task Never (State_ msg)
+onSelfMsg router selfMsg state =
+    case selfMsg of
+        ChangeEvent fsState ->
+            notifyChangeSubs router state.changeSubs fsState
+                |> Task.andThen (\_ -> Task.succeed state)
+
+        ErrorEvent err ->
+            notifyErrorSubs router state.errorSubs err
+                |> Task.andThen (\_ -> Task.succeed state)
+
+
+notifyChangeSubs : MyRouter msg -> List (State -> msg) -> State -> Task Never ()
+notifyChangeSubs router subs fsState =
+    case subs of
+        [] ->
+            Task.succeed ()
+
+        tagger :: rest ->
+            Platform.sendToApp router (tagger fsState)
+                |> Task.andThen (\_ -> notifyChangeSubs router rest fsState)
+
+
+notifyErrorSubs : MyRouter msg -> List (Error -> msg) -> Error -> Task Never ()
+notifyErrorSubs router subs err =
+    case subs of
+        [] ->
+            Task.succeed ()
+
+        tagger :: rest ->
+            Platform.sendToApp router (tagger err)
+                |> Task.andThen (\_ -> notifyErrorSubs router rest err)
+
+
+-- HELPERS
+
+
+{-| Default options for fullscreen requests. -}
+defaultOptions : Options
+defaultOptions =
+    { navigationUI = AutoNavigation
+    }
+
+
+{-| Convert a NavigationUI to its string representation. -}
+navigationUIToString : NavigationUI -> String
+navigationUIToString navUI =
+    case navUI of
+        AutoNavigation ->
+            "auto"
+
+        ShowNavigation ->
+            "show"
+
+        HideNavigation ->
+            "hide"

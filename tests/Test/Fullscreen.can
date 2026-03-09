@@ -1,0 +1,515 @@
+module Test.Fullscreen exposing (main, tests)
+
+import Basics exposing (..)
+import Maybe exposing (..)
+import Result exposing (..)
+import String
+import Fullscreen.Config as Config
+    exposing
+        ( State(..)
+        , Error(..)
+        , NavigationUI(..)
+        )
+import Test exposing (..)
+import Expect
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Fullscreen"
+        [ stateToStringTests
+        , isActiveTests
+        , getActiveElementTests
+        , stateFromBoolTests
+        , mapStateTests
+        , errorToStringTests
+        , isNotAllowedTests
+        , isNotFoundTests
+        , isNotSupportedTests
+        , isTypeErrorTests
+        , getErrorMessageTests
+        , mapErrorTests
+        , navigationUIToStringTests
+        , defaultOptionsTests
+        , withNavigationTests
+        , withAutoNavigationTests
+        , withShowNavigationTests
+        , withHideNavigationTests
+        , optionsToListTests
+        ]
+
+
+
+-- STATE TO STRING
+
+
+stateToStringTests : Test
+stateToStringTests =
+    describe "stateToString"
+        [ test "converts Active state with element ID" <|
+            \() ->
+                Config.stateToString (Active "video-player")
+                    |> Expect.equal "Active: video-player"
+        , test "converts Active state with empty ID" <|
+            \() ->
+                Config.stateToString (Active "")
+                    |> Expect.equal "Active: "
+        , test "converts Inactive state" <|
+            \() ->
+                Config.stateToString Inactive
+                    |> Expect.equal "Inactive"
+        , test "converts Active with hyphenated ID" <|
+            \() ->
+                Config.stateToString (Active "my-video-container")
+                    |> Expect.equal "Active: my-video-container"
+        , test "converts Active with numeric ID" <|
+            \() ->
+                Config.stateToString (Active "element-42")
+                    |> Expect.equal "Active: element-42"
+        ]
+
+
+
+-- IS ACTIVE
+
+
+isActiveTests : Test
+isActiveTests =
+    describe "isActive"
+        [ test "returns True for Active state" <|
+            \() ->
+                Config.isActive (Active "video")
+                    |> Expect.equal True
+        , test "returns True for Active state with empty ID" <|
+            \() ->
+                Config.isActive (Active "")
+                    |> Expect.equal True
+        , test "returns False for Inactive state" <|
+            \() ->
+                Config.isActive Inactive
+                    |> Expect.equal False
+        ]
+
+
+
+-- GET ACTIVE ELEMENT
+
+
+getActiveElementTests : Test
+getActiveElementTests =
+    describe "getActiveElement"
+        [ test "returns Just elementId for Active state" <|
+            \() ->
+                Config.getActiveElement (Active "canvas")
+                    |> Expect.equal (Just "canvas")
+        , test "returns Just empty string for Active with no ID" <|
+            \() ->
+                Config.getActiveElement (Active "")
+                    |> Expect.equal (Just "")
+        , test "returns Nothing for Inactive state" <|
+            \() ->
+                Config.getActiveElement Inactive
+                    |> Expect.equal Nothing
+        , test "returns correct ID for deeply nested element" <|
+            \() ->
+                Config.getActiveElement (Active "app-main-content-video")
+                    |> Expect.equal (Just "app-main-content-video")
+        ]
+
+
+
+-- STATE FROM BOOL
+
+
+stateFromBoolTests : Test
+stateFromBoolTests =
+    describe "stateFromBool"
+        [ test "True produces Active with element ID" <|
+            \() ->
+                Config.stateFromBool True "video"
+                    |> Config.stateToString
+                    |> Expect.equal "Active: video"
+        , test "True with empty ID produces Active" <|
+            \() ->
+                Config.stateFromBool True ""
+                    |> Config.isActive
+                    |> Expect.equal True
+        , test "False produces Inactive regardless of ID" <|
+            \() ->
+                Config.stateFromBool False "video"
+                    |> Config.isActive
+                    |> Expect.equal False
+        , test "False with empty string produces Inactive" <|
+            \() ->
+                Config.stateFromBool False ""
+                    |> Config.stateToString
+                    |> Expect.equal "Inactive"
+        ]
+
+
+
+-- MAP STATE
+
+
+mapStateTests : Test
+mapStateTests =
+    describe "mapState"
+        [ test "applies function to Active element ID" <|
+            \() ->
+                Config.mapState String.toUpper (Active "video")
+                    |> Config.stateToString
+                    |> Expect.equal "Active: VIDEO"
+        , test "leaves Inactive unchanged" <|
+            \() ->
+                Config.mapState String.toUpper Inactive
+                    |> Config.stateToString
+                    |> Expect.equal "Inactive"
+        , test "applies identity to Active" <|
+            \() ->
+                Config.mapState identity (Active "test")
+                    |> Config.getActiveElement
+                    |> Expect.equal (Just "test")
+        ]
+
+
+
+-- ERROR TO STRING
+
+
+errorToStringTests : Test
+errorToStringTests =
+    describe "errorToString"
+        [ test "converts NotAllowed error" <|
+            \() ->
+                Config.errorToString NotAllowed
+                    |> Expect.equal "Fullscreen request not allowed"
+        , test "converts NotFound error with element ID" <|
+            \() ->
+                Config.errorToString (NotFound "missing-element")
+                    |> Expect.equal "Element not found: missing-element"
+        , test "converts NotFound error with empty ID" <|
+            \() ->
+                Config.errorToString (NotFound "")
+                    |> Expect.equal "Element not found: "
+        , test "converts NotSupported error" <|
+            \() ->
+                Config.errorToString NotSupported
+                    |> Expect.equal "Fullscreen API not supported"
+        , test "converts TypeError error" <|
+            \() ->
+                Config.errorToString (TypeError "element not in DOM")
+                    |> Expect.equal "Type error: element not in DOM"
+        , test "converts TypeError with empty message" <|
+            \() ->
+                Config.errorToString (TypeError "")
+                    |> Expect.equal "Type error: "
+        ]
+
+
+
+-- IS NOT ALLOWED
+
+
+isNotAllowedTests : Test
+isNotAllowedTests =
+    describe "isNotAllowed"
+        [ test "True for NotAllowed" <|
+            \() ->
+                Config.isNotAllowed NotAllowed
+                    |> Expect.equal True
+        , test "False for NotFound" <|
+            \() ->
+                Config.isNotAllowed (NotFound "x")
+                    |> Expect.equal False
+        , test "False for NotSupported" <|
+            \() ->
+                Config.isNotAllowed NotSupported
+                    |> Expect.equal False
+        , test "False for TypeError" <|
+            \() ->
+                Config.isNotAllowed (TypeError "x")
+                    |> Expect.equal False
+        ]
+
+
+
+-- IS NOT FOUND
+
+
+isNotFoundTests : Test
+isNotFoundTests =
+    describe "isNotFound"
+        [ test "True for NotFound" <|
+            \() ->
+                Config.isNotFound (NotFound "x")
+                    |> Expect.equal True
+        , test "False for NotAllowed" <|
+            \() ->
+                Config.isNotFound NotAllowed
+                    |> Expect.equal False
+        , test "False for NotSupported" <|
+            \() ->
+                Config.isNotFound NotSupported
+                    |> Expect.equal False
+        , test "False for TypeError" <|
+            \() ->
+                Config.isNotFound (TypeError "x")
+                    |> Expect.equal False
+        ]
+
+
+
+-- IS NOT SUPPORTED
+
+
+isNotSupportedTests : Test
+isNotSupportedTests =
+    describe "isNotSupported"
+        [ test "True for NotSupported" <|
+            \() ->
+                Config.isNotSupported NotSupported
+                    |> Expect.equal True
+        , test "False for NotAllowed" <|
+            \() ->
+                Config.isNotSupported NotAllowed
+                    |> Expect.equal False
+        , test "False for NotFound" <|
+            \() ->
+                Config.isNotSupported (NotFound "x")
+                    |> Expect.equal False
+        , test "False for TypeError" <|
+            \() ->
+                Config.isNotSupported (TypeError "x")
+                    |> Expect.equal False
+        ]
+
+
+
+-- IS TYPE ERROR
+
+
+isTypeErrorTests : Test
+isTypeErrorTests =
+    describe "isTypeError"
+        [ test "True for TypeError" <|
+            \() ->
+                Config.isTypeError (TypeError "bad")
+                    |> Expect.equal True
+        , test "False for NotAllowed" <|
+            \() ->
+                Config.isTypeError NotAllowed
+                    |> Expect.equal False
+        , test "False for NotFound" <|
+            \() ->
+                Config.isTypeError (NotFound "x")
+                    |> Expect.equal False
+        , test "False for NotSupported" <|
+            \() ->
+                Config.isTypeError NotSupported
+                    |> Expect.equal False
+        ]
+
+
+
+-- GET ERROR MESSAGE
+
+
+getErrorMessageTests : Test
+getErrorMessageTests =
+    describe "getErrorMessage"
+        [ test "Just for NotFound" <|
+            \() ->
+                Config.getErrorMessage (NotFound "xyz")
+                    |> Expect.equal (Just "xyz")
+        , test "Just for TypeError" <|
+            \() ->
+                Config.getErrorMessage (TypeError "bad element")
+                    |> Expect.equal (Just "bad element")
+        , test "Nothing for NotAllowed" <|
+            \() ->
+                Config.getErrorMessage NotAllowed
+                    |> Expect.equal Nothing
+        , test "Nothing for NotSupported" <|
+            \() ->
+                Config.getErrorMessage NotSupported
+                    |> Expect.equal Nothing
+        ]
+
+
+
+-- MAP ERROR
+
+
+mapErrorTests : Test
+mapErrorTests =
+    describe "mapError"
+        [ test "maps NotFound message" <|
+            \() ->
+                Config.mapError String.toUpper (NotFound "xyz")
+                    |> Config.errorToString
+                    |> Expect.equal "Element not found: XYZ"
+        , test "maps TypeError message" <|
+            \() ->
+                Config.mapError String.toUpper (TypeError "bad")
+                    |> Config.errorToString
+                    |> Expect.equal "Type error: BAD"
+        , test "leaves NotAllowed unchanged" <|
+            \() ->
+                Config.mapError String.toUpper NotAllowed
+                    |> Config.errorToString
+                    |> Expect.equal "Fullscreen request not allowed"
+        , test "leaves NotSupported unchanged" <|
+            \() ->
+                Config.mapError String.toUpper NotSupported
+                    |> Config.errorToString
+                    |> Expect.equal "Fullscreen API not supported"
+        ]
+
+
+
+-- NAVIGATION UI TO STRING
+
+
+navigationUIToStringTests : Test
+navigationUIToStringTests =
+    describe "navigationUIToString"
+        [ test "converts AutoNavigation to auto" <|
+            \() ->
+                Config.navigationUIToString AutoNavigation
+                    |> Expect.equal "auto"
+        , test "converts ShowNavigation to show" <|
+            \() ->
+                Config.navigationUIToString ShowNavigation
+                    |> Expect.equal "show"
+        , test "converts HideNavigation to hide" <|
+            \() ->
+                Config.navigationUIToString HideNavigation
+                    |> Expect.equal "hide"
+        ]
+
+
+
+-- DEFAULT OPTIONS
+
+
+defaultOptionsTests : Test
+defaultOptionsTests =
+    describe "defaultOptions"
+        [ test "has AutoNavigation as default" <|
+            \() ->
+                Config.defaultOptions.navigationUI
+                    |> Config.navigationUIToString
+                    |> Expect.equal "auto"
+        ]
+
+
+
+-- WITH NAVIGATION
+
+
+withNavigationTests : Test
+withNavigationTests =
+    describe "withNavigation"
+        [ test "sets HideNavigation" <|
+            \() ->
+                Config.defaultOptions
+                    |> Config.withNavigation HideNavigation
+                    |> .navigationUI
+                    |> Config.navigationUIToString
+                    |> Expect.equal "hide"
+        , test "sets ShowNavigation" <|
+            \() ->
+                Config.defaultOptions
+                    |> Config.withNavigation ShowNavigation
+                    |> .navigationUI
+                    |> Config.navigationUIToString
+                    |> Expect.equal "show"
+        , test "sets AutoNavigation" <|
+            \() ->
+                Config.defaultOptions
+                    |> Config.withNavigation AutoNavigation
+                    |> .navigationUI
+                    |> Config.navigationUIToString
+                    |> Expect.equal "auto"
+        ]
+
+
+
+-- WITH AUTO NAVIGATION
+
+
+withAutoNavigationTests : Test
+withAutoNavigationTests =
+    describe "withAutoNavigation"
+        [ test "sets auto from hide" <|
+            \() ->
+                { navigationUI = HideNavigation }
+                    |> Config.withAutoNavigation
+                    |> .navigationUI
+                    |> Config.navigationUIToString
+                    |> Expect.equal "auto"
+        ]
+
+
+
+-- WITH SHOW NAVIGATION
+
+
+withShowNavigationTests : Test
+withShowNavigationTests =
+    describe "withShowNavigation"
+        [ test "sets show from auto" <|
+            \() ->
+                Config.defaultOptions
+                    |> Config.withShowNavigation
+                    |> .navigationUI
+                    |> Config.navigationUIToString
+                    |> Expect.equal "show"
+        ]
+
+
+
+-- WITH HIDE NAVIGATION
+
+
+withHideNavigationTests : Test
+withHideNavigationTests =
+    describe "withHideNavigation"
+        [ test "sets hide from auto" <|
+            \() ->
+                Config.defaultOptions
+                    |> Config.withHideNavigation
+                    |> .navigationUI
+                    |> Config.navigationUIToString
+                    |> Expect.equal "hide"
+        ]
+
+
+
+-- OPTIONS TO LIST
+
+
+optionsToListTests : Test
+optionsToListTests =
+    describe "optionsToList"
+        [ test "default options produce auto entry" <|
+            \() ->
+                Config.optionsToList Config.defaultOptions
+                    |> List.length
+                    |> Expect.equal 1
+        , test "hide options produce hide entry" <|
+            \() ->
+                Config.optionsToList { navigationUI = HideNavigation }
+                    |> List.head
+                    |> Expect.equal (Just ( "navigationUI", "hide" ))
+        , test "show options produce show entry" <|
+            \() ->
+                Config.optionsToList { navigationUI = ShowNavigation }
+                    |> List.head
+                    |> Expect.equal (Just ( "navigationUI", "show" ))
+        ]

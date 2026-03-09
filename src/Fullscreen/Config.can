@@ -1,0 +1,390 @@
+module Fullscreen.Config exposing
+    ( State(..)
+    , Error(..)
+    , Options
+    , NavigationUI(..)
+    , defaultOptions
+    , withNavigation
+    , withAutoNavigation
+    , withShowNavigation
+    , withHideNavigation
+    , stateToString
+    , errorToString
+    , navigationUIToString
+    , isActive
+    , getActiveElement
+    , optionsToList
+    , stateFromBool
+    , mapState
+    , mapError
+    , isNotAllowed
+    , isNotFound
+    , isNotSupported
+    , isTypeError
+    , getErrorMessage
+    )
+
+
+{-| Pure types and helper functions for the Fullscreen API.
+
+This module contains all types, constructors, and pure functions used by
+the Fullscreen effect module. Separating these from the effect module
+makes them independently testable.
+
+# State
+@docs State, isActive, getActiveElement, stateToString, stateFromBool, mapState
+
+# Errors
+@docs Error, errorToString, isNotAllowed, isNotFound, isNotSupported, isTypeError, getErrorMessage, mapError
+
+# Options
+@docs Options, NavigationUI, defaultOptions, navigationUIToString, optionsToList
+
+# Builders
+@docs withNavigation, withAutoNavigation, withShowNavigation, withHideNavigation
+
+-}
+
+
+{-| The current fullscreen state.
+
+`Active elementId` means fullscreen is active on the element with the
+given ID. `Inactive` means no element is in fullscreen mode.
+-}
+type State
+    = Active String
+    | Inactive
+
+
+{-| Errors that can occur when requesting fullscreen.
+
+  - `NotAllowed`: The request was denied, typically because it was not
+    triggered by a user gesture, or the document/iframe lacks the
+    `allowfullscreen` attribute.
+  - `NotFound`: The target element with the given ID was not found in the DOM.
+  - `NotSupported`: The Fullscreen API is not available in this browser.
+  - `TypeError`: The element cannot be made fullscreen (e.g., it is not
+    connected to the DOM).
+-}
+type Error
+    = NotAllowed
+    | NotFound String
+    | NotSupported
+    | TypeError String
+
+
+{-| Options for entering fullscreen mode.
+
+  - `navigationUI`: Controls whether browser navigation UI is shown
+    in fullscreen. This is a hint to the browser and may be ignored.
+-}
+type alias Options =
+    { navigationUI : NavigationUI
+    }
+
+
+{-| Navigation UI preference for fullscreen mode.
+
+  - `AutoNavigation`: Let the browser decide (default).
+  - `ShowNavigation`: Request that navigation UI remain visible.
+  - `HideNavigation`: Request that navigation UI be hidden.
+-}
+type NavigationUI
+    = AutoNavigation
+    | ShowNavigation
+    | HideNavigation
+
+
+-- OPTIONS BUILDERS
+
+
+{-| Default options for fullscreen requests.
+
+Uses `AutoNavigation` to let the browser decide whether to show
+navigation UI in fullscreen mode.
+
+    defaultOptions == { navigationUI = AutoNavigation }
+-}
+defaultOptions : Options
+defaultOptions =
+    { navigationUI = AutoNavigation
+    }
+
+
+{-| Set the navigation UI preference on the given options.
+
+    defaultOptions
+        |> withNavigation HideNavigation
+-}
+withNavigation : NavigationUI -> Options -> Options
+withNavigation navUI options =
+    { options | navigationUI = navUI }
+
+
+{-| Set auto navigation UI on the given options.
+
+    defaultOptions |> withAutoNavigation
+-}
+withAutoNavigation : Options -> Options
+withAutoNavigation options =
+    { options | navigationUI = AutoNavigation }
+
+
+{-| Set show navigation UI on the given options.
+
+    defaultOptions |> withShowNavigation
+-}
+withShowNavigation : Options -> Options
+withShowNavigation options =
+    { options | navigationUI = ShowNavigation }
+
+
+{-| Set hide navigation UI on the given options.
+
+    defaultOptions |> withHideNavigation
+-}
+withHideNavigation : Options -> Options
+withHideNavigation options =
+    { options | navigationUI = HideNavigation }
+
+
+-- STATE HELPERS
+
+
+{-| Convert a `State` value to a human-readable string.
+
+    stateToString (Active "video") == "Active: video"
+    stateToString Inactive == "Inactive"
+-}
+stateToString : State -> String
+stateToString state =
+    case state of
+        Active elementId ->
+            "Active: " ++ elementId
+
+        Inactive ->
+            "Inactive"
+
+
+{-| Check if a `State` value represents active fullscreen.
+
+    isActive (Active "video") == True
+    isActive Inactive == False
+-}
+isActive : State -> Bool
+isActive state =
+    case state of
+        Active _ ->
+            True
+
+        Inactive ->
+            False
+
+
+{-| Get the element ID from an active fullscreen state, if any.
+
+    getActiveElement (Active "video") == Just "video"
+    getActiveElement Inactive == Nothing
+-}
+getActiveElement : State -> Maybe String
+getActiveElement state =
+    case state of
+        Active elementId ->
+            Just elementId
+
+        Inactive ->
+            Nothing
+
+
+{-| Create a state from a boolean and element ID.
+
+Useful for converting raw DOM query results into a typed State.
+
+    stateFromBool True "video" == Active "video"
+    stateFromBool False "" == Inactive
+-}
+stateFromBool : Bool -> String -> State
+stateFromBool active elementId =
+    if active then
+        Active elementId
+    else
+        Inactive
+
+
+{-| Apply a function to the element ID inside an Active state.
+
+    mapState String.toUpper (Active "video") == Active "VIDEO"
+    mapState String.toUpper Inactive == Inactive
+-}
+mapState : (String -> String) -> State -> State
+mapState f state =
+    case state of
+        Active elementId ->
+            Active (f elementId)
+
+        Inactive ->
+            Inactive
+
+
+-- ERROR HELPERS
+
+
+{-| Convert an `Error` value to a human-readable string.
+
+    errorToString NotAllowed == "Fullscreen request not allowed"
+    errorToString (NotFound "xyz") == "Element not found: xyz"
+    errorToString NotSupported == "Fullscreen API not supported"
+    errorToString (TypeError "msg") == "Type error: msg"
+-}
+errorToString : Error -> String
+errorToString error =
+    case error of
+        NotAllowed ->
+            "Fullscreen request not allowed"
+
+        NotFound elementId ->
+            "Element not found: " ++ elementId
+
+        NotSupported ->
+            "Fullscreen API not supported"
+
+        TypeError msg ->
+            "Type error: " ++ msg
+
+
+{-| Check if an error is NotAllowed.
+
+    isNotAllowed NotAllowed == True
+    isNotAllowed NotSupported == False
+-}
+isNotAllowed : Error -> Bool
+isNotAllowed error =
+    case error of
+        NotAllowed ->
+            True
+
+        _ ->
+            False
+
+
+{-| Check if an error is NotFound.
+
+    isNotFound (NotFound "x") == True
+    isNotFound NotAllowed == False
+-}
+isNotFound : Error -> Bool
+isNotFound error =
+    case error of
+        NotFound _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| Check if an error is NotSupported.
+
+    isNotSupported NotSupported == True
+    isNotSupported NotAllowed == False
+-}
+isNotSupported : Error -> Bool
+isNotSupported error =
+    case error of
+        NotSupported ->
+            True
+
+        _ ->
+            False
+
+
+{-| Check if an error is TypeError.
+
+    isTypeError (TypeError "x") == True
+    isTypeError NotAllowed == False
+-}
+isTypeError : Error -> Bool
+isTypeError error =
+    case error of
+        TypeError _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| Get the message string from errors that carry one, if any.
+
+    getErrorMessage (NotFound "xyz") == Just "xyz"
+    getErrorMessage (TypeError "bad") == Just "bad"
+    getErrorMessage NotAllowed == Nothing
+    getErrorMessage NotSupported == Nothing
+-}
+getErrorMessage : Error -> Maybe String
+getErrorMessage error =
+    case error of
+        NotFound msg ->
+            Just msg
+
+        TypeError msg ->
+            Just msg
+
+        NotAllowed ->
+            Nothing
+
+        NotSupported ->
+            Nothing
+
+
+{-| Apply a function to the message inside an error, if any.
+
+    mapError String.toUpper (NotFound "xyz") == NotFound "XYZ"
+    mapError String.toUpper NotAllowed == NotAllowed
+-}
+mapError : (String -> String) -> Error -> Error
+mapError f error =
+    case error of
+        NotFound msg ->
+            NotFound (f msg)
+
+        TypeError msg ->
+            TypeError (f msg)
+
+        NotAllowed ->
+            NotAllowed
+
+        NotSupported ->
+            NotSupported
+
+
+-- NAVIGATION UI HELPERS
+
+
+{-| Convert a `NavigationUI` value to its string representation
+for the Fullscreen API options.
+
+    navigationUIToString AutoNavigation == "auto"
+    navigationUIToString ShowNavigation == "show"
+    navigationUIToString HideNavigation == "hide"
+-}
+navigationUIToString : NavigationUI -> String
+navigationUIToString navUI =
+    case navUI of
+        AutoNavigation ->
+            "auto"
+
+        ShowNavigation ->
+            "show"
+
+        HideNavigation ->
+            "hide"
+
+
+{-| Convert options to a list of key-value pairs for serialization.
+
+    optionsToList defaultOptions == [ ( "navigationUI", "auto" ) ]
+    optionsToList { navigationUI = HideNavigation } == [ ( "navigationUI", "hide" ) ]
+-}
+optionsToList : Options -> List ( String, String )
+optionsToList options =
+    [ ( "navigationUI", navigationUIToString options.navigationUI )
+    ]
