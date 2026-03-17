@@ -10,7 +10,7 @@ effect module Fullscreen where { command = MyCmd, subscription = MySub } exposin
     , onFullscreenChange
     , onFullscreenError
     , isFullscreen
-    , isSupported
+    , isAvailable
     , defaultOptions
     , MyCmd(..)
     , MySub(..)
@@ -33,7 +33,7 @@ see `Fullscreen.Config`.
 @docs onFullscreenChange, onFullscreenError
 
 # Tasks
-@docs isFullscreen, isSupported
+@docs isFullscreen, isAvailable
 
 # Types (re-exported from Fullscreen.Config)
 @docs State, Error, Options, NavigationUI, defaultOptions
@@ -41,6 +41,7 @@ see `Fullscreen.Config`.
 -}
 
 
+import Capability exposing (Available(..), UserActivated(..))
 import Fullscreen.Config as Config
 import Process
 import Task exposing (Task)
@@ -83,25 +84,28 @@ type NavigationUI
 
 {-| Request fullscreen mode for the element with the given ID.
 
-This must be called in response to a user gesture (click, keypress, etc.).
+Requires user activation (must be called in response to a click,
+keypress, etc.).
 
     update msg model =
         case msg of
-            EnterFullscreen ->
-                ( model, Fullscreen.request "video-player" )
+            EnterFullscreen activation ->
+                ( model, Fullscreen.request activation "video-player" )
 -}
-request : String -> Cmd msg
-request elementId =
+request : UserActivated -> String -> Cmd msg
+request _ elementId =
     command (Request elementId defaultOptions)
 
 
 {-| Request fullscreen with explicit options.
 
-    Fullscreen.requestWith "video-player"
+Requires user activation.
+
+    Fullscreen.requestWith activation "video-player"
         { navigationUI = Fullscreen.HideNavigation }
 -}
-requestWith : String -> Options -> Cmd msg
-requestWith elementId options =
+requestWith : UserActivated -> String -> Options -> Cmd msg
+requestWith _ elementId options =
     command (Request elementId options)
 
 
@@ -116,10 +120,11 @@ exit =
 
 {-| Toggle fullscreen for the element with the given ID.
 
-Enters fullscreen if not currently active, exits if active.
+Requires user activation. Enters fullscreen if not currently active,
+exits if active.
 -}
-toggle : String -> Cmd msg
-toggle elementId =
+toggle : UserActivated -> String -> Cmd msg
+toggle _ elementId =
     command (Toggle elementId)
 
 
@@ -161,10 +166,16 @@ isFullscreen =
     FullscreenFFI.getFullscreenState
 
 
-{-| Check if the Fullscreen API is supported in this browser. -}
-isSupported : Task Never Bool
-isSupported =
-    FullscreenFFI.getIsSupported
+{-| Check whether the Fullscreen API is available in this browser.
+
+Returns an Available value indicating the level of support.
+
+    Fullscreen.isAvailable
+        |> Task.perform GotAvailability
+-}
+isAvailable : Task Never Available
+isAvailable =
+    FullscreenFFI.isAvailable ()
 
 
 -- COMMANDS AND SUBSCRIPTIONS

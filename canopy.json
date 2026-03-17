@@ -3,16 +3,17 @@
     "name": "canopy/fullscreen",
     "summary": "Fullscreen API bindings for immersive web experiences",
     "license": "BSD-3-Clause",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "exposed-modules": [
         "Fullscreen",
         "Fullscreen.Config"
     ],
     "canopy-version": "0.19.0 <= v < 0.20.0",
     "dependencies": {
-        "canopy/core": "1.0.0 <= v < 2.0.0"
+        "canopy/core": "1.0.0 <= v < 2.0.0",
+        "canopy/capability": "2.0.0 <= v < 3.0.0"
     },
     "test-dependencies": {
-        "canopy/test": "1.0.0 <= v < 2.0.0"
+        "canopy/test": "1.0.0 <= v < 3.0.0"
     }
 }

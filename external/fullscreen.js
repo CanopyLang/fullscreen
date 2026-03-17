@@ -266,3 +266,25 @@ var getIsSupported = _Scheduler_binding(function(callback)
 {
 	callback(_Scheduler_succeed(_Fullscreen_isEnabled()));
 });
+
+/**
+ * Check if the Fullscreen API is available.
+ *
+ * @canopy-type () -> Task Never Capability.Available
+ * @name isAvailable
+ */
+var isAvailable = function(_unit) {
+	return _Scheduler_binding(function(callback) {
+		try {
+			if (document.fullscreenEnabled) {
+				callback(_Scheduler_succeed({ $: 'Supported' }));
+			} else if (document.webkitFullscreenEnabled) {
+				callback(_Scheduler_succeed({ $: 'Prefixed', a: 'webkit' }));
+			} else {
+				callback(_Scheduler_succeed({ $: 'Unsupported' }));
+			}
+		} catch (e) {
+			callback(_Scheduler_succeed({ $: 'Unsupported' }));
+		}
+	});
+};
