@@ -43,6 +43,7 @@ see `Fullscreen.Config`.
 
 import Capability exposing (Available(..), UserActivated(..))
 import Fullscreen.Config as Config
+import Platform
 import Process
 import Task exposing (Task)
 
@@ -288,8 +289,17 @@ processCmd : MyRouter msg -> MyCmd msg -> State_ msg -> Task Never (State_ msg)
 processCmd router cmd state =
     case cmd of
         Request elementId options ->
-            Process.spawn (FullscreenFFI.requestFullscreen elementId (navigationUIToString options.navigationUI))
-                |> Task.andThen (\_ -> Task.succeed state)
+            FullscreenFFI.requestFullscreen elementId (navigationUIToString options.navigationUI)
+                |> Task.andThen
+                    (\result ->
+                        case result of
+                            Ok () ->
+                                Task.succeed state
+
+                            Err msg ->
+                                Platform.sendToSelf router (ErrorEvent (classifyFullscreenError msg elementId))
+                                    |> Task.andThen (\_ -> Task.succeed state)
+                    )
 
         Exit ->
             Process.spawn FullscreenFFI.exitFullscreen
@@ -298,6 +308,24 @@ processCmd router cmd state =
         Toggle elementId ->
             Process.spawn (FullscreenFFI.toggleFullscreen elementId)
                 |> Task.andThen (\_ -> Task.succeed state)
+
+
+classifyFullscreenError : String -> String -> Error
+classifyFullscreenError msg elementId =
+    if String.startsWith "Element not found" msg then
+        NotFound elementId
+
+    else if String.startsWith "Fullscreen API not available" msg then
+        NotSupported
+
+    else if String.contains "not allowed" (String.toLower msg) || String.contains "permission" (String.toLower msg) then
+        NotAllowed
+
+    else if String.contains "typeerror" (String.toLower msg) || String.startsWith "Type error" msg then
+        TypeError msg
+
+    else
+        NotAllowed
 
 
 onSelfMsg : MyRouter msg -> SelfMsg -> State_ msg -> Task Never (State_ msg)

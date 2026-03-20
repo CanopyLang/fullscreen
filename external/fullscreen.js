@@ -72,24 +72,29 @@ var _Fullscreen_inactive = __canopy_debug ? { $: 'Inactive' } : { $: 1 };
 
 /**
  * Request fullscreen on an element identified by ID.
- * Returns a Task that succeeds with unit.
- * @canopy-type String -> String -> Task Never ()
+ * Returns a Task that resolves with Ok () on success or Err message on failure.
+ * @canopy-type String -> String -> Task Never (Result String ())
  * @name requestFullscreen
  */
 var requestFullscreen = F2(function(elementId, navUI)
 {
 	return _Scheduler_binding(function(callback)
 	{
+		var ok = __canopy_debug ? { $: 'Ok', a: _Utils_Tuple0 } : { $: 0, a: _Utils_Tuple0 };
+		function err(msg) {
+			return __canopy_debug ? { $: 'Err', a: msg } : { $: 1, a: msg };
+		}
+
 		var el = document.getElementById(elementId);
 		if (!el)
 		{
-			callback(_Scheduler_succeed(_Utils_Tuple0));
+			callback(_Scheduler_succeed(err('Element not found: ' + elementId)));
 			return;
 		}
 		var method = _Fullscreen_getRequestMethod();
 		if (!method)
 		{
-			callback(_Scheduler_succeed(_Utils_Tuple0));
+			callback(_Scheduler_succeed(err('Fullscreen API not available')));
 			return;
 		}
 		var options = {};
@@ -102,19 +107,19 @@ var requestFullscreen = F2(function(elementId, navUI)
 			if (promise && promise.then)
 			{
 				promise.then(function() {
-					callback(_Scheduler_succeed(_Utils_Tuple0));
-				}).catch(function() {
-					callback(_Scheduler_succeed(_Utils_Tuple0));
+					callback(_Scheduler_succeed(ok));
+				}).catch(function(e) {
+					callback(_Scheduler_succeed(err(e && e.message ? e.message : 'Fullscreen request denied')));
 				});
 			}
 			else
 			{
-				callback(_Scheduler_succeed(_Utils_Tuple0));
+				callback(_Scheduler_succeed(ok));
 			}
 		}
 		catch(e)
 		{
-			callback(_Scheduler_succeed(_Utils_Tuple0));
+			callback(_Scheduler_succeed(err(e && e.message ? e.message : 'Fullscreen error')));
 		}
 	});
 });
